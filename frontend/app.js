@@ -128,7 +128,7 @@ function movieRow(s, allForContext) {
   // Show Other Times button only if there are other screenings of the same film
   const others = allForContext.filter(x => x.title === s.title && x.id !== s.id);
   const otherTimesBtn = others.length > 0
-    ? `<button class="other-times-btn" onclick="showOtherTimes(${JSON.stringify(s.title)}, ${JSON.stringify(s.id)})">Other Times (${others.length})</button>`
+    ? `<button class="other-times-btn" onclick="showOtherTimes(${escHtml(JSON.stringify(s.title))}, ${escHtml(JSON.stringify(s.id))})">Other Times (${others.length})</button>`
     : '';
 
   // Share button
@@ -228,7 +228,7 @@ function renderFooter() {
     const fmt = isNaN(d) ? ts : d.toLocaleString();
     return `${venue}: ${fmt}`;
   });
-  el.innerHTML = lines.join('<br>') + '<br><br>Data sourced from SIFF, Northwest Film Forum, and Grand Illusion Cinema.';
+  el.innerHTML = lines.join('<br>') + '<br><br>Data sourced from SIFF, Northwest Film Forum, Grand Illusion Cinema, The Beacon, and The Egyptian.';
 }
 
 // ── Utilities ─────────────────────────────────────────────────────────────────

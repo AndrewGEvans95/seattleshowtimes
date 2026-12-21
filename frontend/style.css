@@ -32,15 +32,14 @@ a {
 
 /* ── Tabs ── */
 .tabs {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 24px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
   margin-bottom: 48px;
 }
 
 .tab {
-  padding: 16px 32px;
+  padding: 8px;
   background: #2c3e50;
   border: 2px solid #3498db;
   color: #ecf0f1;
@@ -58,6 +57,10 @@ a {
   word-wrap: break-word;
   hyphens: auto;
   overflow-wrap: break-word;
+}
+
+@media (min-width: 1230px) {
+  .tabs { grid-template-columns: repeat(6, 1fr); }
 }
 
 .tab:hover,
@@ -251,6 +254,11 @@ h2 {
 .movie-cinema[data-venue="The Beacon"] {
   border-color: #00bcd4;
   color: #b2ebf2;
+}
+
+.movie-cinema[data-venue="The Egyptian"] {
+  border-color: #b388ff;
+  color: #e1caff;
 }
 
 /* ── Sold-out progress bar (SIFF only) ── */

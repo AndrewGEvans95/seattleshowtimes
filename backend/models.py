@@ -18,6 +18,7 @@ class Venue(StrEnum):
     NWFF = "Northwest Film Forum"
     GRAND_ILLUSION = "Grand Illusion Cinema"
     BEACON = "The Beacon"
+    EGYPTIAN = "The Egyptian"
 
 
 class Showtime(BaseModel):
