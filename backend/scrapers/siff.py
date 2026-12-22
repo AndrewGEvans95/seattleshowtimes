@@ -117,11 +117,20 @@ def _fetch_film_showtimes(film_path: str, film_title: str, cutoff_date: date) ->
                 if isinstance(raw_pct, (int, float)):
                     sold_pct = round(float(raw_pct), 1)
 
+            # The heading names the theater. The ticket data sometimes
+            # includes a specific auditorium, e.g. "SIFF Cinema Uptown House 1".
+            item = screening_link.find_parent(class_="item")
+            heading = item.find("h4") if item else None
+            location = heading.get_text(" ", strip=True) if heading else ""
+            if not location:
+                location = re.sub(r"\s+House \d+$", "", screening_data.get("VenueName") or "").strip()
+
             showtime_id = make_id(Venue.SIFF, film_title, show_date, t)
             showtimes.append(Showtime(
                 id=showtime_id,
                 title=film_title,
                 venue=Venue.SIFF,
+                location=location or None,
                 show_date=show_date,
                 show_time=t,
                 poster_url=poster_url,
@@ -171,15 +180,19 @@ class SIFFScraper(BaseScraper):
         logger.info("SIFF: found %d films on in-theaters page", len(film_paths))
 
         all_showtimes: list[Showtime] = []
-        seen_ids: set[str] = set()
+        seen_ids: dict[str, str | None] = {}
 
         for path, title in film_paths:
             result = await asyncio.get_event_loop().run_in_executor(
                 None, _fetch_film_showtimes, path, title, cutoff
             )
             for st in result:
+                # Keep existing share links, but distinguish simultaneous
+                # screenings of the same film at different theaters.
+                if st.id in seen_ids and seen_ids[st.id] != st.location:
+                    st.id = make_id(st.venue, f"{st.title}:{st.location}", st.show_date, st.show_time)
                 if st.id not in seen_ids:
-                    seen_ids.add(st.id)
+                    seen_ids[st.id] = st.location
                     all_showtimes.append(st)
             await asyncio.sleep(0.5)
 

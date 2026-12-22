@@ -7,9 +7,9 @@ from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from backend.cache import read_all_showtimes, write_venue_cache
+from backend.cache import read_all_showtimes
 from backend.models import ShowtimesResponse, Venue
-from backend.scheduler import setup_scheduler
+from backend.scheduler import refresh_all, setup_scheduler
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -20,9 +20,11 @@ async def lifespan(app: FastAPI):
     logger.info("Starting up — running initial scrape and starting scheduler")
     scheduler = setup_scheduler()
     scheduler.start()
-    # Trigger immediate scrape on startup
-    from backend.scheduler import refresh_all
-    await refresh_all()
+    # Serve the previous schedule while the browser loads Central Cinema.
+    if read_all_showtimes()[0]:
+        scheduler.add_job(refresh_all, "date", misfire_grace_time=None)
+    else:
+        await refresh_all()
     yield
     scheduler.shutdown()
     logger.info("Scheduler shut down")
@@ -65,7 +67,6 @@ async def get_showtimes(
 @app.post("/api/refresh")
 async def trigger_refresh():
     """Manually trigger a full scrape refresh (useful for testing)."""
-    from backend.scheduler import refresh_all
     await refresh_all()
     return {"status": "ok"}
 

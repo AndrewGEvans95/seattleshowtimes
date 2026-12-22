@@ -59,8 +59,13 @@ a {
   overflow-wrap: break-word;
 }
 
+@media (max-width: 1229px) {
+  .tab.active { grid-column: 1 / -1; min-height: 0; }
+}
+
 @media (min-width: 1230px) {
-  .tabs { grid-template-columns: repeat(6, 1fr); }
+  .tabs { grid-template-columns: repeat(7, auto); gap: 8px; }
+  .tab { font-size: 10px; padding: 8px 4px; }
 }
 
 .tab:hover,
@@ -239,6 +244,9 @@ h2 {
 .movie-cinema[data-venue="SIFF"] {
   border-color: #e74c3c;
   color: #ff8a80;
+  max-width: 100%;
+  box-sizing: border-box;
+  white-space: normal;
 }
 
 .movie-cinema[data-venue="Northwest Film Forum"] {
@@ -259,6 +267,11 @@ h2 {
 .movie-cinema[data-venue="The Egyptian"] {
   border-color: #b388ff;
   color: #e1caff;
+}
+
+.movie-cinema[data-venue="Central Cinema"] {
+  border-color: #f48fb1;
+  color: #ffd0e1;
 }
 
 /* ── Sold-out progress bar (SIFF only) ── */
@@ -519,10 +532,9 @@ footer {
     word-break: break-word;
   }
 
-  /* Tabs: auto-fit grid so they don't eat the whole screen */
+  /* Keep the six venue links in balanced rows below the schedule. */
   .tabs {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+    grid-template-columns: repeat(3, 1fr);
     gap: 8px;
     margin-bottom: 16px;
   }
@@ -678,10 +690,15 @@ footer {
   .closeBtn { font-size: 10px; padding: 8px 14px; }
 }
 
+@media (max-width: 355px) {
+  .tabs { grid-template-columns: repeat(2, 1fr); }
+}
+
 /* ── Tablet ── */
 @media (max-width: 1024px) and (min-width: 768px) {
   .container { width: 95%; padding: 24px; }
-  .filter { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 16px; padding: 20px; }
+  .filter { grid-template-columns: repeat(2, 1fr); gap: 16px; padding: 20px; }
   .tab { padding: 14px 20px; font-size: 11px; }
-  .movie-title { font-size: 16px; }
+  .movie-title a, .movie-title span.title-text { white-space: normal; overflow-wrap: anywhere; }
+  .movie-actions { flex-direction: column; align-items: flex-end; }
 }

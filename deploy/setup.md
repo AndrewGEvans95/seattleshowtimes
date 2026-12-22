@@ -21,6 +21,11 @@ git clone https://github.com/AndrewGEvans95/seattleshowtimes.git .
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 
+# Central Cinema renders its schedule in JavaScript. Install Chromium in
+# the virtual environment so the www-data service can use it.
+sudo .venv/bin/python -m playwright install-deps chromium
+PLAYWRIGHT_BROWSERS_PATH=0 .venv/bin/python -m playwright install --only-shell chromium
+
 mkdir -p data
 ```
 

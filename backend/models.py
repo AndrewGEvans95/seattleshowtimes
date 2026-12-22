@@ -19,12 +19,14 @@ class Venue(StrEnum):
     GRAND_ILLUSION = "Grand Illusion Cinema"
     BEACON = "The Beacon"
     EGYPTIAN = "The Egyptian"
+    CENTRAL_CINEMA = "Central Cinema"
 
 
 class Showtime(BaseModel):
     id: str
     title: str
     venue: Venue
+    location: Optional[str] = None
     show_date: date
     show_time: time
     poster_url: Optional[str] = None

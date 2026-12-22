@@ -10,6 +10,7 @@ ExecStart=/var/www/seattleshowtimes/.venv/bin/uvicorn backend.main:app --host 12
 Restart=always
 RestartSec=5
 Environment=PYTHONPATH=/var/www/seattleshowtimes
+Environment=PLAYWRIGHT_BROWSERS_PATH=0
 
 [Install]
 WantedBy=multi-user.target

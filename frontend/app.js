@@ -20,6 +20,7 @@ async function init() {
 
   document.getElementById('loading').classList.add('hidden');
   populateDateFilter();
+  populateSIFFLocations();
   renderStaleWarning();
   renderFooter();
   render();
@@ -43,6 +44,21 @@ function populateDateFilter() {
   });
 }
 
+function venueLabel(s) {
+  if (s.venue !== 'SIFF' || !s.location) return s.venue;
+  return /^SIFF\b/i.test(s.location) ? s.location : `SIFF · ${s.location}`;
+}
+
+function populateSIFFLocations() {
+  const locations = new Set(allShowtimes
+    .filter(s => s.venue === 'SIFF' && s.location)
+    .map(venueLabel));
+  const siff = document.querySelector('#venueFilter option[value="SIFF"]');
+  siff.after(...[...locations].sort().map(label =>
+    new Option(label.replace(/^SIFF Cinema /, 'SIFF '), label)
+  ));
+}
+
 // ── Filtering ─────────────────────────────────────────────────────────────────
 function getFilteredShowtimes() {
   const dayVal = document.getElementById('dayFilter').value;
@@ -51,7 +67,7 @@ function getFilteredShowtimes() {
   const today = todayISO();
 
   return allShowtimes.filter(s => {
-    if (venueVal !== 'all' && s.venue !== venueVal) return false;
+    if (venueVal !== 'all' && s.venue !== venueVal && venueLabel(s) !== venueVal) return false;
 
     // Date
     if (dayVal === 'today' && s.show_date !== today) return false;
@@ -141,7 +157,7 @@ function movieRow(s, allForContext) {
       <div class="movie-main">
         <span class="movie-title">${titleHtml}</span>
         <div class="movie-meta">
-          <span class="movie-cinema" data-venue="${escAttr(s.venue)}">${escHtml(s.venue)}</span>
+          <span class="movie-cinema" data-venue="${escAttr(s.venue)}">${escHtml(venueLabel(s))}</span>
           ${soldBar(s.sold_percentage)}
         </div>
       </div>
@@ -183,7 +199,7 @@ function showOtherTimes(title, currentId) {
     .sort((a, b) => a.show_date.localeCompare(b.show_date) || a.show_time.localeCompare(b.show_time))
     .map(s => {
       const isCurrent = s.id === currentId;
-      const label = `${formatDateLabel(s.show_date)} · ${formatTime(s.show_time)} · ${s.venue}`;
+      const label = `${formatDateLabel(s.show_date)} · ${formatTime(s.show_time)} · ${venueLabel(s)}`;
       const href = s.film_url || '#';
       return `<a class="other-times-link${isCurrent ? ' active' : ''}"
                  href="${escAttr(href)}"
@@ -228,7 +244,7 @@ function renderFooter() {
     const fmt = isNaN(d) ? ts : d.toLocaleString();
     return `${venue}: ${fmt}`;
   });
-  el.innerHTML = lines.join('<br>') + '<br><br>Data sourced from SIFF, Northwest Film Forum, Grand Illusion Cinema, The Beacon, and The Egyptian.';
+  el.innerHTML = lines.join('<br>') + '<br><br>Data sourced from SIFF, Northwest Film Forum, Grand Illusion Cinema, The Beacon, The Egyptian, and Central Cinema.';
 }
 
 // ── Utilities ─────────────────────────────────────────────────────────────────

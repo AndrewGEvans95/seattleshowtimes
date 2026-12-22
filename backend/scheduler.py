@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -7,6 +8,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from backend.cache import write_venue_cache
 from backend.models import Venue
 from backend.scrapers.beacon import BeaconScraper
+from backend.scrapers.central_cinema import CentralCinemaScraper
 from backend.scrapers.egyptian import EgyptianScraper
 from backend.scrapers.grand_illusion import GrandIllusionScraper
 from backend.scrapers.nwfilmforum import NWFFScraper
@@ -46,6 +48,16 @@ async def refresh_egyptian() -> None:
     await _run_scraper(EgyptianScraper, Venue.EGYPTIAN)
 
 
+_browser_lock = asyncio.Lock()
+
+
+async def refresh_central_cinema() -> None:
+    # Manual and scheduled refreshes share a small server.
+    if not _browser_lock.locked():
+        async with _browser_lock:
+            await _run_scraper(CentralCinemaScraper, Venue.CENTRAL_CINEMA)
+
+
 async def refresh_all() -> None:
     # Run sequentially to be polite and conserve RAM
     await refresh_grand_illusion()
@@ -53,6 +65,7 @@ async def refresh_all() -> None:
     await refresh_nwff()
     await refresh_beacon()
     await refresh_egyptian()
+    await refresh_central_cinema()
 
 
 def setup_scheduler() -> AsyncIOScheduler:
@@ -62,4 +75,5 @@ def setup_scheduler() -> AsyncIOScheduler:
     scheduler.add_job(refresh_nwff, "interval", hours=3, id="nwff")
     scheduler.add_job(refresh_beacon, "interval", hours=6, id="beacon")
     scheduler.add_job(refresh_egyptian, "interval", hours=6, id="egyptian")
+    scheduler.add_job(refresh_central_cinema, "interval", hours=6, id="central_cinema")
     return scheduler
