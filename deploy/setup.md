@@ -1,5 +1,8 @@
 # DigitalOcean Deployment
 
+This guide provisions a new droplet. For the existing site, use the
+[deployment procedure in the README](../README.md#deploy-from-this-mac).
+
 ## 1. Create Droplet
 - Ubuntu 24.04 LTS, $6/mo Basic (1 vCPU, 1GB RAM) is sufficient
 - Enable SSH key auth
@@ -26,7 +29,7 @@ python3 -m venv .venv
 sudo .venv/bin/python -m playwright install-deps chromium
 PLAYWRIGHT_BROWSERS_PATH=0 .venv/bin/python -m playwright install --only-shell chromium
 
-mkdir -p data
+sudo install -d -m 755 -o www-data -g www-data data
 ```
 
 ## 4. Configure Nginx
@@ -62,9 +65,4 @@ sudo tail -f /var/log/nginx/access.log
 sudo tail -f /var/log/nginx/error.log
 ```
 
-## 8. Updating
-```bash
-cd /var/www/seattleshowtimes
-git pull
-sudo systemctl restart seattleshowtimes
-```
+For future releases, follow the [deployment and verification steps](../README.md#deploy-from-this-mac).
