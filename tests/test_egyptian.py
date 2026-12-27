@@ -1,8 +1,11 @@
 import unittest
 from datetime import date, time
+from unittest.mock import patch
+
+import requests
 
 from backend.models import Venue
-from backend.scrapers.egyptian import EgyptianScraper
+from backend.scrapers.egyptian import HOME, UP_NEXT, EgyptianScraper
 
 
 def card(caption, href="https://app.promotix.com/events/details/DIE-HARD-tickets", alt=""):
@@ -17,6 +20,56 @@ def card(caption, href="https://app.promotix.com/events/details/DIE-HARD-tickets
 class EgyptianTests(unittest.TestCase):
     def setUp(self):
         self.scraper = EgyptianScraper()
+
+    @patch("backend.scrapers.egyptian._fetch")
+    def test_combines_both_calendars_across_new_year(self, fetch):
+        url = "https://www.strangertickets.com/events/190127082/alien"
+        pages = {
+            HOME: card("SAT // 12.26 // 6:00 PM") + card("SAT // 1.2 // 9:15PM", url),
+            UP_NEXT: (
+                card("FRIDAY // JAN 1 // 4:20 PM", "https://example.com/movie/first")
+                + card("SATURDAY // JAN 2 // 9:15 PM", url)
+                + card("SATURDAY // JAN 2 // MIDNIGHT")
+            ),
+        }
+        fetch.side_effect = pages.__getitem__
+        shows = self.scraper._scrape(date(2026, 12, 26))
+        self.assertEqual([(s.show_date, s.show_time, s.source_url) for s in shows], [
+            (date(2026, 12, 26), time(18), HOME),
+            (date(2027, 1, 1), time(16, 20), UP_NEXT),
+            (date(2027, 1, 2), time(21, 15), HOME),
+        ])
+
+    def test_named_month_multiple_times_and_midnight(self):
+        html = (
+            card("SATURDAY // JAN 30 // MIDNIGHT")
+            + card("SUNDAY // January 31 //  1:30 PM, 3:30 PM, 7:00 PM")
+            + card("JAN 31 // TIME TO BE ANNOUNCED")
+        )
+        shows = self.scraper._parse(html, date(2027, 1, 31))
+        self.assertEqual([s.show_time for s in shows], [time(0), time(13, 30), time(15, 30), time(19)])
+        self.assertTrue(all(s.show_date == date(2027, 1, 31) for s in shows))
+
+    @patch("backend.scrapers.egyptian._fetch")
+    def test_series_links_to_individual_screening_when_available(self, fetch):
+        series = "https://www.strangertickets.com/events/123/series"
+        html = card("SATURDAYS THROUGHOUT JANUARY // 4:00PM", series)
+        fetch.return_value = """
+            <div class="detailed-event child">
+              <h1><a href="/events/124/episode-one">Episode One</a></h1>
+              <h4 itemprop="startDate" content="Sat, Jan 2, 2027 at 4pm"></h4>
+            </div>"""
+        first, second = self.scraper._parse(html, date(2027, 1, 2))
+        self.assertEqual((first.title, first.show_date), ("Episode One", date(2027, 1, 2)))
+        self.assertEqual(first.ticket_url, "https://www.strangertickets.com/events/124/episode-one")
+        self.assertEqual((second.show_date, second.ticket_url), (date(2027, 1, 9), series))
+
+    @patch("backend.scrapers.egyptian._fetch")
+    def test_one_unavailable_calendar_does_not_hide_the_other(self, fetch):
+        fetch.side_effect = [requests.Timeout(), card("JAN 1 // 7PM")]
+        with self.assertLogs("backend.scrapers.egyptian", level="WARNING"):
+            show, = self.scraper._scrape(date(2027, 1, 1))
+        self.assertEqual(show.source_url, UP_NEXT)
 
     def test_ticket_links_and_distinct_screenings(self):
         first = card("FRI // 12.25 // 6:00 PM Christmas Day")

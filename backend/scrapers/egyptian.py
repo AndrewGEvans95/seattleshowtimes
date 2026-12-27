@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 from datetime import date, datetime, time, timedelta
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 import requests
 from bs4 import BeautifulSoup
@@ -11,39 +12,65 @@ from bs4 import BeautifulSoup
 from backend.models import Showtime, Venue
 from backend.scrapers.base import BaseScraper, pacific_today, parse_12h_time
 
-# Captions include e.g. "SAT // 12.26 // MIDNIGHT" and "Friday // 1.1.27 // 4:20 PM".
-SCREENING = re.compile(
-    r"\b(\d{1,2})\.(\d{1,2})(?:\.(\d{4}|\d{2}))?\s*//\s*"
-    r"(midnight|noon|(?:1[0-2]|0?[1-9])(?::\d{2})?\s*[ap]m)\b",
-    re.IGNORECASE,
-)
+logger = logging.getLogger(__name__)
+
+HOME = "https://www.wflmseattle.com/"
+UP_NEXT = urljoin(HOME, "coming-soon")
+CLOCK = re.compile(r"(midnight|noon|(?:1[0-2]|0?[1-9])(?::\d{2})?\s*[ap]m)\b", re.I)
+SPECIAL_TIMES = {"MIDNIGHT": time.min, "NOON": time(12)}
 
 
-def _screening_datetime(caption: str, today: date) -> datetime | None:
-    match = SCREENING.search(caption)
-    if not match:
-        return None
-    month_text, day, year, clock = match.groups()
-    month = int(month_text)
-    if year:
-        show_year = int(year) + (2000 if len(year) == 2 else 0)
-    else:
-        # Yearless listings can cross New Year's in either direction at midnight.
-        show_year = today.year
-        if today.month == 12 and month == 1:
-            show_year += 1
-        elif today.month == 1 and month == 12:
-            show_year -= 1
-    try:
-        show_date = date(show_year, month, int(day))
-    except ValueError:
-        return None
+def _fetch(url: str) -> str:
+    response = requests.get(url, headers={"User-Agent": "SeattleShowtimes/1.0 (personal aggregator)"}, timeout=15)
+    response.raise_for_status()
+    return response.text
 
-    if clock.lower() == "midnight":
-        # A Saturday midnight movie follows Saturday's evening screenings.
-        return datetime.combine(show_date + timedelta(days=1), time.min)
-    show_time = time(12) if clock.lower() == "noon" else parse_12h_time(clock)
-    return datetime.combine(show_date, show_time) if show_time else None
+
+def _matches_date(label: str, day: date) -> bool:
+    # The weekly gallery uses 12.26, while Up Next uses JAN 2 or a recurring day.
+    numeric = re.fullmatch(r"(\d{1,2})\.(\d{1,2})(?:\.(\d{2}|\d{4}))?", label)
+    if numeric:
+        month, number, year = numeric.groups()
+        return (int(month), int(number)) == (day.month, day.day) and (
+            not year or year in (day.strftime("%y"), str(day.year))
+        )
+
+    named = re.fullmatch(r"([A-Z]+)\.?\s+(\d{1,2})(?:ST|ND|RD|TH)?(?:,?\s+(\d{4}))?", label)
+    if named:
+        month, number, year = named.groups()
+        return (
+            month in (day.strftime("%b").upper(), day.strftime("%B").upper())
+            and int(number) == day.day
+            and (not year or int(year) == day.year)
+        )
+
+    return label == day.strftime("%As throughout %B").upper()
+
+
+def _screening_starts(caption: str, today: date) -> list[datetime]:
+    fields = [" ".join(field.upper().split()) for field in caption.split("//")]
+    starts = []
+    cutoff = today + timedelta(days=7)
+    for label, times in zip(fields, fields[1:]):
+        if not CLOCK.match(times):
+            continue
+        # Include yesterday's late show. Matching calendar days directly handles
+        # New Year's without guessing the year of an undated poster.
+        days = [today + timedelta(days=offset) for offset in range(-1, 8)]
+        days = [day for day in days if _matches_date(label, day)]
+        for part in times.split(","):
+            match = CLOCK.match(part.strip())
+            if not match:
+                continue
+            clock = match[1]
+            show_time = SPECIAL_TIMES.get(clock) or parse_12h_time(clock)
+            if show_time is None:
+                continue
+            for day in days:
+                show_date = day + timedelta(days=1) if clock == "MIDNIGHT" else day
+                if today <= show_date <= cutoff:
+                    starts.append(datetime.combine(show_date, show_time))
+    return starts
 
 
 def _ticket_title(url: str) -> str:
@@ -57,19 +84,60 @@ def _ticket_title(url: str) -> str:
     return title.title() if title.islower() or title.isupper() else title
 
 
+def _series_tickets(url: str) -> dict[datetime, tuple[str, str]]:
+    # A series pass links to a separate film or episode block at each time.
+    if urlsplit(url).netloc not in {"www.strangertickets.com", "thestranger.boldtypetickets.com"}:
+        return {}
+    try:
+        soup = BeautifulSoup(_fetch(url), "html.parser")
+    except requests.RequestException as exc:
+        logger.warning("Egyptian: using series pass for %s: %s", url, exc)
+        return {}
+    tickets = {}
+    for child in soup.select(".detailed-event.child"):
+        link = child.select_one('h1 a[href^="/events/"]')
+        when = child.select_one('[itemprop="startDate"][content]')
+        if not link or not when:
+            continue
+        for fmt in ("%a, %b %d, %Y at %I:%M%p", "%a, %b %d, %Y at %I%p"):
+            try:
+                start = datetime.strptime(when["content"], fmt)
+            except ValueError:
+                continue
+            tickets[start] = (link.get_text(" ", strip=True), urljoin(url, link["href"]))
+            break
+    return tickets
+
+
 class EgyptianScraper(BaseScraper):
     venue = Venue.EGYPTIAN
-    source_url = "https://www.wflmseattle.com/coming-soon"
+    source_url = UP_NEXT
 
     async def scrape(self) -> list[Showtime]:
-        response = await asyncio.to_thread(
-            requests.get,
-            self.source_url,
-            headers={"User-Agent": "SeattleShowtimes/1.0 (personal aggregator)"},
-            timeout=15,
-        )
-        response.raise_for_status()
-        return self._parse(response.text, pacific_today())
+        return await asyncio.to_thread(self._scrape, pacific_today())
+
+    def _scrape(self, today: date) -> list[Showtime]:
+        shows: dict[str, Showtime] = {}
+        seen_tickets = set()
+        errors = []
+        for source in (HOME, UP_NEXT):
+            try:
+                page = self._parse(_fetch(source), today)
+            except (requests.RequestException, ValueError) as exc:
+                logger.warning("Egyptian: failed to read %s: %s", source, exc)
+                errors.append(exc)
+                continue
+            for show in page:
+                # A series pass and a standalone poster may name the same
+                # screening differently but link to the same ticket.
+                ticket = (show.ticket_url, show.show_date, show.show_time)
+                if ticket not in seen_tickets:
+                    show.source_url = source
+                    shows.setdefault(show.id, show)
+                    seen_tickets.add(ticket)
+        if errors and not shows:
+            raise errors[0]
+        return sorted(shows.values(), key=lambda show: (show.show_date, show.show_time))
 
     def _parse(self, html: str, today: date) -> list[Showtime]:
         soup = BeautifulSoup(html, "html.parser")
@@ -77,7 +145,6 @@ class EgyptianScraper(BaseScraper):
         if not cards:
             raise ValueError("The Egyptian schedule gallery was not found")
 
-        cutoff = today + timedelta(days=7)
         showtimes: dict[str, Showtime] = {}
         for card in cards:
             link = card.select_one("a[href]")
@@ -85,8 +152,8 @@ class EgyptianScraper(BaseScraper):
             if not link or not caption:
                 continue
             text = caption.get_text(" ", strip=True)
-            start = _screening_datetime(text, today)
-            if not start or not today <= start.date() <= cutoff:
+            starts = _screening_starts(text, today)
+            if not starts:
                 continue
 
             url = link["href"].strip()
@@ -99,13 +166,18 @@ class EgyptianScraper(BaseScraper):
             title = extra if "screening of " in extra.lower() else alt or _ticket_title(url)
             if not title:
                 continue
-            show = self.build_showtime(
-                title=title,
-                show_date=start.date(),
-                show_time=start.time(),
-                film_url=url,
-                ticket_url=url,
-                poster_url=(poster.get("data-src") or poster.get("src")) if poster else None,
-            )
-            showtimes[show.id] = show
+            series = {}
+            if len(starts) > 1 or "throughout" in text.lower():
+                series = _series_tickets(url)
+            for start in starts:
+                film, ticket = series.get(start, (title, url))
+                show = self.build_showtime(
+                    title=film,
+                    show_date=start.date(),
+                    show_time=start.time(),
+                    film_url=ticket,
+                    ticket_url=ticket,
+                    poster_url=(poster.get("data-src") or poster.get("src")) if poster else None,
+                )
+                showtimes[show.id] = show
         return list(showtimes.values())
