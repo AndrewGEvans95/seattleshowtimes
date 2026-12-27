@@ -161,12 +161,28 @@ h2 {
 
 .movie.highlight {
   border-color: #a8ffee;
+  box-shadow: 0 0 0 2px #a8ffee;
+}
+
+.movie.highlight .movie-title > * {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.movie-date {
+  font: 600 14px/1.4 system-ui, sans-serif;
+  color: #d0e9ff;
+}
+
+#showtime-notice {
+  color: #ffda87;
+  font: 600 16px/1.5 system-ui, sans-serif;
 }
 
 /* Time anchor — prominent, left, fixed width so titles align */
 .movie-time {
   flex: 0 0 auto;
-  width: 92px;
+  width: 7ch;
   text-align: right;
   font-size: 16px;
   font-weight: bold;
@@ -224,6 +240,7 @@ h2 {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin-left: auto;
 }
@@ -238,15 +255,14 @@ h2 {
   border: 1px solid #3498db;
   padding: 4px 8px;
   border-radius: 3px;
-  white-space: nowrap;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
 }
 
 .movie-cinema[data-venue="SIFF"] {
   border-color: #e74c3c;
   color: #ff8a80;
-  max-width: 100%;
-  box-sizing: border-box;
-  white-space: normal;
 }
 
 .movie-cinema[data-venue="Northwest Film Forum"] {
@@ -337,34 +353,79 @@ h2 {
   border-color: #8e44ad;
 }
 
-/* ── Share button ── */
+/* ── Sharing a screening ── */
 .share-btn {
-  background: #2c3e50;
-  color: #e4eded;
-  opacity: 0.9;
-  border: 2px solid #7f8c8d;
+  background: #103a49;
+  color: #a8ffee;
+  border: 2px solid #51c7ca;
   border-radius: 4px;
-  font-family: 'Press Start 2P', cursive;
+  font: 10px 'Press Start 2P', monospace;
+  padding: 0 10px;
+  min-height: 38px;
   cursor: pointer;
-  padding: 8px 12px;
-  transition: all 0.2s ease;
+}
+.share-btn:hover, .share-btn:focus-visible { color: #16213e; background: #a8ffee; }
+#share-dialog {
+  box-sizing: border-box;
+  width: min(400px, calc(100% - 28px));
+  padding: 18px;
+  color: #ecf0f1;
+  background: #16213e;
+  border: 2px solid #51c7ca;
+  border-radius: 8px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+#share-dialog::backdrop { background: rgb(4 11 32 / 78%); }
+#share-dialog h2 { margin: 0 36px 18px 0; text-align: left; color: #a8ffee; font-size: 11px; line-height: 1.6; }
+#share-film { margin: 0; color: #7dd3fc; font: 15px/1.5 'Press Start 2P', monospace; }
+#share-details, #manual-copy { font: 600 16px/1.5 system-ui, sans-serif; }
+#share-details { margin: 6px 0 18px; white-space: pre-line; }
+.share-close {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: none;
+  color: #d0e9ff;
+  font: 26px system-ui, sans-serif;
+  cursor: pointer;
+}
+.share-option {
   display: flex;
   align-items: center;
-  justify-content: center;
-  height: 32px;
-  min-width: 32px;
-  flex-shrink: 0;
-  font-size: 0; /* hide text on desktop, show icon */
-  width: 36px;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 13px 12px;
+  min-height: 52px;
+  margin-top: 10px;
+  background: #1e3a8a;
+  border: 2px solid #3498db;
+  border-radius: 6px;
+  font: 11px/1.6 'Press Start 2P', monospace;
+  text-align: left;
+  color: #ecf0f1;
+  cursor: pointer;
 }
-
-.share-btn::before { content: '⎘'; font-size: 20px; }
-.share-btn.copied::before { content: '✓'; }
-.share-btn.error::before { content: '✗'; }
-
-.share-btn:hover { background: #bdc3c7; border-color: #95a5a6; opacity: 0.9; }
-.share-btn.copied { background: #27ae60; color: #ecf0f1; border-color: #229954; opacity: 1; }
-.share-btn.error { background: #e74c3c; color: #ecf0f1; border-color: #c0392b; opacity: 1; }
+.share-option svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.share-option[hidden] { display: none; }
+.share-option span { text-wrap: balance; }
+.share-option small { display: block; margin-top: 3px; font: 500 14px/1.4 system-ui, sans-serif; }
+#create-invite { color: #a8ffee; background: #103a49; border-color: #51c7ca; }
+.share-option:hover, #share-dialog :focus-visible { outline: 2px solid #ecf0f1; outline-offset: 2px; }
+#manual-copy input { padding: 8px; width: 100%; font-size: 16px; box-sizing: border-box; }
 
 /* ── Movie group (by-movie view) ── */
 .movie-group {
@@ -579,7 +640,7 @@ footer {
        THE SPOOK WHO SAT BY THE DOOR
        SIFF
        [██████░░░░░░ 18% full        ]
-                    [Other Times] [⎘] */
+                    [Other Times] [Share] */
   .movie {
     display: flex;
     flex-direction: column;
@@ -653,24 +714,14 @@ footer {
 
   .other-times-btn {
     font-size: 8px;
-    height: 28px;
+    height: 40px;
     min-width: 0;
     padding: 0 8px;
     flex: 0 0 auto;
     white-space: nowrap;
   }
 
-  /* Share button: small square icon only */
-  .share-btn {
-    font-size: 0;
-    width: 28px;
-    height: 28px;
-    min-width: 28px;
-    padding: 0;
-    flex: 0 0 auto;
-  }
-
-  .share-btn::before { font-size: 14px; }
+  .share-btn { font-size: 9px; min-height: 40px; padding: 0 9px; }
 
   footer {
     font-size: 8px;
@@ -692,6 +743,7 @@ footer {
 
 @media (max-width: 355px) {
   .tabs { grid-template-columns: repeat(2, 1fr); }
+  .share-option { font-size: 10px; gap: 8px; padding: 12px 9px; }
 }
 
 /* ── Tablet ── */

@@ -61,6 +61,7 @@
     </div>
 
     <div id="stale-warning" class="stale-warning hidden"></div>
+    <p id="showtime-notice" role="status" hidden>This screening is no longer listed.</p>
     <div id="loading" class="loading">Loading showtimes...</div>
     <div id="showtime-list"></div>
 
@@ -71,10 +72,28 @@
   <div id="other-times-dialog" class="other-times-dialog hidden">
     <div class="other-times-dialog-title" id="other-times-title"></div>
     <div class="other-times-list" id="other-times-list"></div>
-    <button class="closeBtn" onclick="closeOtherTimes()">Close</button>
+    <button class="closeBtn">Close</button>
   </div>
-  <div id="dialog-overlay" class="dialog-overlay hidden" onclick="closeOtherTimes()"></div>
+  <div id="dialog-overlay" class="dialog-overlay hidden"></div>
 
-  <script src="app.js"></script>
+  <dialog id="share-dialog" aria-labelledby="share-heading" aria-describedby="share-film share-details">
+    <form method="dialog"><button aria-label="Close" class="share-close">×</button></form>
+    <h2 id="share-heading">Share showtime</h2>
+    <h3 id="share-film"></h3>
+    <p id="share-details"></p>
+    <button class="share-option" id="copy-showtime" autofocus>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14l4-4m-6 1-2 2a4 4 0 0 0 5.7 5.7l3-3a4 4 0 0 0 0-5.7M16 13l2-2a4 4 0 1 0-5.7-5.7l-3 3a4 4 0 0 0 0 5.7"/></svg>
+      <span role="status">Copy showtime link</span>
+    </button>
+    <label id="manual-copy" hidden>Copy this link<input type="text" readonly></label>
+    <a class="share-option" id="create-invite" target="_blank" rel="noopener noreferrer">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3" y="5" width="18" height="16" rx="2"/>
+        <path d="M7 3v4m10-4v4M3 10h18m-9 3v5m-2.5-2.5h5"/>
+      </svg>
+      <span>Create invite<small>Review this screening in The Invite</small></span>
+    </a>
+  </dialog>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

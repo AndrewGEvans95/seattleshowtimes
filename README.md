@@ -2,6 +2,15 @@
 
 [Seattle Showtimes](https://seattleshowtimes.com/) combines Seattle cinema listings into one schedule. **Pushing to `main` does not deploy the site.** Connect to the server over SSH and update its checkout from [`AndrewGEvans95/seattleshowtimes`](https://github.com/AndrewGEvans95/seattleshowtimes) on GitHub.
 
+## Share a screening
+
+In either schedule view, **Share** offers **Copy showtime link** and **Create invite**.
+Shared links use the existing screening ID and highlight the selected showtime.
+The linked film title opens the venue page.
+**Create invite** opens an editable draft on The Invite with the Seattle skyline.
+Only the public ID, title, UTC start, cinema and available film URL travel in the link fragment.
+The sites share no accounts, guests or RSVP data.
+
 ## Deploy from this Mac
 
 Use this procedure for an existing production server. For a new droplet, follow [the initial setup guide](deploy/setup.md). A documentation-only change needs no service restart or production update.
@@ -26,6 +35,7 @@ git diff
 git diff --cached
 .venv/bin/python -m unittest discover -v
 node --check frontend/app.js
+node --test tests/sharing.test.mjs
 ```
 
 If the environment is missing, run `python3 -m venv .venv` and `.venv/bin/python -m pip install -r requirements.txt`. For a live local scrape, also run `.venv/bin/python -m playwright install --only-shell chromium` and start `.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000`.

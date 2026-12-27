@@ -1,3 +1,5 @@
+import { filmPage, inviteUrl } from './sharing.js';
+
 const API_BASE = '/api';
 
 let allShowtimes = [];
@@ -23,12 +25,15 @@ async function init() {
   populateSIFFLocations();
   renderStaleWarning();
   renderFooter();
-  render();
+  if (location.hash.startsWith('#movie-')) scrollToHash();
+  else render();
 
   document.getElementById('groupFilter').addEventListener('change', render);
   document.getElementById('dayFilter').addEventListener('change', render);
   document.getElementById('venueFilter').addEventListener('change', render);
   document.getElementById('capacityFilter').addEventListener('change', render);
+  bindScreeningActions();
+  window.addEventListener('hashchange', scrollToHash);
 }
 
 // ── Date filter options ────────────────────────────────────────────────────────
@@ -101,6 +106,7 @@ function render() {
   } else {
     container.innerHTML = renderByDay(filtered);
   }
+  linkedMovie()?.classList.add('highlight');
 }
 
 // ── By-Day view ───────────────────────────────────────────────────────────────
@@ -130,34 +136,35 @@ function renderByMovie(showtimes) {
       return `
         <div class="movie-group">
           <h3>${escHtml(title)}</h3>
-          ${sorted.map(s => movieRow(s, showtimes)).join('')}
+          ${sorted.map(s => movieRow(s, showtimes, true)).join('')}
         </div>`;
     }).join('');
 }
 
 // ── Movie row ─────────────────────────────────────────────────────────────────
-function movieRow(s, allForContext) {
-  const titleHtml = s.film_url
-    ? `<a href="${escAttr(s.film_url)}" target="_blank" rel="noopener">${escHtml(s.title)}</a>`
+function movieRow(s, allForContext, showDate = false) {
+  const page = filmPage(s);
+  const titleHtml = page
+    ? `<a href="${escHtml(page)}" target="_blank" rel="noopener noreferrer">${escHtml(s.title)}</a>`
     : `<span class="title-text">${escHtml(s.title)}</span>`;
 
   // Show Other Times button only if there are other screenings of the same film
   const others = allForContext.filter(x => x.title === s.title && x.id !== s.id);
   const otherTimesBtn = others.length > 0
-    ? `<button class="other-times-btn" onclick="showOtherTimes(${escHtml(JSON.stringify(s.title))}, ${escHtml(JSON.stringify(s.id))})">Other Times (${others.length})</button>`
+    ? `<button class="other-times-btn">Other Times (${others.length})</button>`
     : '';
 
-  // Share button
-  const shareUrl = `${window.location.origin}${window.location.pathname}#${s.id}`;
-  const shareBtn = `<button class="share-btn" onclick="copyShareLink('${escAttr(s.id)}', this)" title="Copy link">Copy Link</button>`;
+  const label = `Share ${s.title} at ${venueLabel(s)}, ${s.show_date} at ${formatTime(s.show_time)}`;
+  const shareBtn = `<button class="share-btn" aria-haspopup="dialog" aria-label="${escHtml(label)}">Share</button>`;
 
   return `
-    <div class="movie" id="movie-${s.id}" data-id="${s.id}">
+    <div class="movie" id="movie-${escHtml(s.id)}" data-id="${escHtml(s.id)}">
       <div class="movie-time">${formatTime(s.show_time)}</div>
       <div class="movie-main">
         <span class="movie-title">${titleHtml}</span>
         <div class="movie-meta">
-          <span class="movie-cinema" data-venue="${escAttr(s.venue)}">${escHtml(venueLabel(s))}</span>
+          <span class="movie-cinema" data-venue="${escHtml(s.venue)}">${escHtml(venueLabel(s))}</span>
+          ${showDate ? `<span class="movie-date">${formatDateLabel(s.show_date)}</span>` : ''}
           ${soldBar(s.sold_percentage)}
         </div>
       </div>
@@ -200,11 +207,9 @@ function showOtherTimes(title, currentId) {
     .map(s => {
       const isCurrent = s.id === currentId;
       const label = `${formatDateLabel(s.show_date)} · ${formatTime(s.show_time)} · ${venueLabel(s)}`;
-      const href = s.film_url || '#';
+      const href = filmPage(s) || '#movie-' + s.id;
       return `<a class="other-times-link${isCurrent ? ' active' : ''}"
-                 href="${escAttr(href)}"
-                 target="_blank" rel="noopener"
-                 onclick="closeOtherTimes()">${escHtml(label)}</a>`;
+                 href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">${escHtml(label)}</a>`;
     }).join('');
 
   dialog.classList.remove('hidden');
@@ -217,15 +222,49 @@ function closeOtherTimes() {
 }
 
 // ── Share / copy link ─────────────────────────────────────────────────────────
-function copyShareLink(id, btn) {
-  const url = `${window.location.origin}${window.location.pathname}#movie-${id}`;
-  navigator.clipboard.writeText(url).then(() => {
-    btn.classList.add('copied');
-    setTimeout(() => btn.classList.remove('copied'), 2000);
-  }).catch(() => {
-    btn.classList.add('error');
-    setTimeout(() => btn.classList.remove('error'), 2000);
+function bindScreeningActions() {
+  document.getElementById('showtime-list').addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const screening = allShowtimes.find(s => s.id === button.closest('.movie').dataset.id);
+    if (button.classList.contains('share-btn')) openShare(screening);
+    else showOtherTimes(screening.title, screening.id);
   });
+  document.getElementById('dialog-overlay').addEventListener('click', closeOtherTimes);
+  document.querySelector('.closeBtn').addEventListener('click', closeOtherTimes);
+  document.getElementById('other-times-list').addEventListener('click', closeOtherTimes);
+}
+
+function openShare(s) {
+  const dialog = document.getElementById('share-dialog');
+  const copy = document.getElementById('copy-showtime');
+  const manual = document.getElementById('manual-copy');
+  const link = new URL(location.pathname, location.origin);
+  link.hash = 'movie-' + s.id;
+  const venue = venueLabel(s);
+  document.getElementById('share-film').textContent = s.title;
+  document.getElementById('share-details').textContent =
+    `${formatDateLabel(s.show_date)} at ${formatTime(s.show_time)} PT\n${venue}`;
+  const invite = document.getElementById('create-invite');
+  const url = inviteUrl(s, venue);
+  invite.hidden = !url;
+  if (url) invite.href = url;
+  else invite.removeAttribute('href');
+  manual.hidden = true;
+  const status = copy.querySelector('span');
+  status.textContent = 'Copy showtime link';
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(link.href);
+      status.textContent = 'Link copied';
+    } catch {
+      manual.hidden = false;
+      const input = manual.querySelector('input');
+      input.value = link.href;
+      input.select();
+    }
+  };
+  dialog.showModal();
 }
 
 // ── Stale warning ─────────────────────────────────────────────────────────────
@@ -298,20 +337,30 @@ function escHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
-function escAttr(str) {
-  return String(str).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+// ── Hash-based deep link scroll ───────────────────────────────────────────────
+function linkedMovie() {
+  return document.getElementById(location.hash.slice(1))?.closest('.movie');
 }
 
-// ── Hash-based deep link scroll ───────────────────────────────────────────────
 function scrollToHash() {
-  if (!window.location.hash) return;
-  const id = window.location.hash.slice(1);
-  const el = document.getElementById(id);
-  if (el) {
-    el.classList.add('highlight');
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  document.querySelector('.movie.highlight')?.classList.remove('highlight');
+  const notice = document.getElementById('showtime-notice');
+  notice.hidden = true;
+  if (!location.hash.startsWith('#movie-')) return;
+  const screening = allShowtimes.find(s => '#movie-' + s.id === location.hash);
+  if (!screening) {
+    notice.hidden = false;
+    render();
+    notice.scrollIntoView({ block: 'center' });
+    return;
   }
+  document.getElementById('groupFilter').value = 'by-day';
+  document.getElementById('dayFilter').value = screening.show_date;
+  document.getElementById('venueFilter').value = 'all';
+  document.getElementById('capacityFilter').value = 'all';
+  render();
+  linkedMovie()?.scrollIntoView({ block: 'center' });
 }
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
-init().then(() => scrollToHash());
+init();
