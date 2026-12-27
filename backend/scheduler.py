@@ -44,18 +44,18 @@ async def refresh_beacon() -> None:
     await _run_scraper(BeaconScraper, Venue.BEACON)
 
 
-async def refresh_egyptian() -> None:
-    await _run_scraper(EgyptianScraper, Venue.EGYPTIAN)
-
-
+# Both venues use Chromium. Queue simultaneous jobs on the 1 GB server.
 _browser_lock = asyncio.Lock()
 
 
+async def refresh_egyptian() -> None:
+    async with _browser_lock:
+        await _run_scraper(EgyptianScraper, Venue.EGYPTIAN)
+
+
 async def refresh_central_cinema() -> None:
-    # Manual and scheduled refreshes share a small server.
-    if not _browser_lock.locked():
-        async with _browser_lock:
-            await _run_scraper(CentralCinemaScraper, Venue.CENTRAL_CINEMA)
+    async with _browser_lock:
+        await _run_scraper(CentralCinemaScraper, Venue.CENTRAL_CINEMA)
 
 
 async def refresh_all() -> None:

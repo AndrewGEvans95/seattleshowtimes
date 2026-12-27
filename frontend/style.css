@@ -296,7 +296,16 @@ h2 {
   color: #ffd0e1;
 }
 
-/* ── Sold-out progress bar (SIFF only) ── */
+.ticket-status {
+  font-size: 9px;
+  color: #a8e6cf;
+}
+
+.ticket-status[data-status="sold_out"] {
+  color: #ffab9f;
+}
+
+/* ── Sales progress bar ── */
 .sold-bar {
   position: relative;
   flex: 0 0 auto;

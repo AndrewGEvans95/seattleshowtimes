@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 from datetime import date, time, datetime
-from typing import Optional
+from typing import Literal, Optional
 import sys
 
 if sys.version_info >= (3, 11):
@@ -36,7 +36,10 @@ class Showtime(BaseModel):
     runtime_minutes: Optional[int] = None
     ticket_url: Optional[str] = None
     film_url: Optional[str] = None
-    sold_percentage: Optional[float] = None  # SIFF only: % of venue capacity sold
+    sold_percentage: Optional[float] = None
+    tickets_sold: Optional[int] = None
+    sellable_seats: Optional[int] = None
+    ticket_status: Optional[Literal["available", "sold_out"]] = None
     scraped_at: datetime
     source_url: str
 

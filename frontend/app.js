@@ -79,12 +79,8 @@ function getFilteredShowtimes() {
     else if (dayVal === 'week' && !(s.show_date >= today && s.show_date <= addDays(today, 6))) return false;
     else if (dayVal !== 'all' && dayVal !== 'today' && dayVal !== 'week' && s.show_date !== dayVal) return false;
 
-    // Capacity — "0% full" means a venue with capacity data (SIFF) that has
-    // sold nothing yet. Rows without capacity data (other venues) are excluded.
-    if (capVal === 'empty') {
-      if (s.sold_percentage === null || s.sold_percentage === undefined) return false;
-      if (Math.round(s.sold_percentage) !== 0) return false;
-    }
+    // A ticket being available doesn't tell us how many have sold.
+    if (capVal === 'empty' && s.sold_percentage !== 0) return false;
 
     return true;
   });
@@ -165,7 +161,7 @@ function movieRow(s, allForContext, showDate = false) {
         <div class="movie-meta">
           <span class="movie-cinema" data-venue="${escHtml(s.venue)}">${escHtml(venueLabel(s))}</span>
           ${showDate ? `<span class="movie-date">${formatDateLabel(s.show_date)}</span>` : ''}
-          ${soldBar(s.sold_percentage)}
+          ${ticketInfo(s)}
         </div>
       </div>
       <div class="movie-actions">
@@ -175,20 +171,31 @@ function movieRow(s, allForContext, showDate = false) {
     </div>`;
 }
 
-// ── Sold-out progress bar (SIFF only) ─────────────────────────────────────────
-function soldBar(pct) {
-  if (pct === null || pct === undefined || isNaN(pct)) return '';
+// ── Ticket status and sales ──────────────────────────────────────────────────
+function ticketInfo(s) {
+  const checked = lastUpdated[s.venue];
+  const updated = checked ? `Checked ${new Date(checked).toLocaleString()}` : '';
+  if (s.ticket_status === 'available' || s.ticket_status === 'sold_out') {
+    const label = s.ticket_status === 'available' ? 'Tickets available' : 'Sold out';
+    return `<span class="ticket-status" data-status="${s.ticket_status}" title="${escHtml(updated)}">${label}</span>`;
+  }
+  const pct = s.sold_percentage;
+  if (!Number.isFinite(pct)) return '';
   const clamped = Math.max(0, Math.min(100, pct));
   // Heat level: how full the showing is
   let level = 'low';
   if (clamped >= 80) level = 'full';
   else if (clamped >= 50) level = 'high';
   else if (clamped >= 25) level = 'mid';
-  const label = clamped >= 99 ? 'SOLD OUT' : `${Math.round(clamped)}% full`;
+  const hasCounts = Number.isInteger(s.tickets_sold) && s.sellable_seats > 0;
+  const rounded = clamped > 0 && clamped < 1 ? '<1' : Math.min(99, Math.round(clamped));
+  const label = clamped === 100 ? 'SOLD OUT' : `${rounded}% ${hasCounts ? 'sold' : 'full'}`;
+  const detail = hasCounts ? `${s.tickets_sold} of ${s.sellable_seats} sellable seats sold` : label;
+  const tooltip = [detail, updated].filter(Boolean).join(' · ');
   return `
-    <span class="sold-bar" data-level="${level}" title="${label}">
+    <span class="sold-bar" data-level="${level}" title="${escHtml(tooltip)}">
       <span class="sold-fill" style="width:${clamped}%"></span>
-      <span class="sold-label">${label}</span>
+      <span class="sold-label">${escHtml(label)}</span>
     </span>`;
 }
 

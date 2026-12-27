@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
+from collections import Counter
 from datetime import date, datetime, time, timedelta
 from urllib.parse import unquote, urljoin, urlsplit
 
 import requests
 from bs4 import BeautifulSoup
+from playwright.async_api import Error as PlaywrightError, async_playwright
 
 from backend.models import Showtime, Venue
 from backend.scrapers.base import BaseScraper, pacific_today, parse_12h_time
@@ -18,6 +21,7 @@ HOME = "https://www.wflmseattle.com/"
 UP_NEXT = urljoin(HOME, "coming-soon")
 CLOCK = re.compile(r"(midnight|noon|(?:1[0-2]|0?[1-9])(?::\d{2})?\s*[ap]m)\b", re.I)
 SPECIAL_TIMES = {"MIDNIGHT": time.min, "NOON": time(12)}
+STRANGER_HOSTS = {"www.strangertickets.com", "thestranger.boldtypetickets.com"}
 
 
 def _fetch(url: str) -> str:
@@ -86,7 +90,7 @@ def _ticket_title(url: str) -> str:
 
 def _series_tickets(url: str) -> dict[datetime, tuple[str, str]]:
     # A series pass links to a separate film or episode block at each time.
-    if urlsplit(url).netloc not in {"www.strangertickets.com", "thestranger.boldtypetickets.com"}:
+    if urlsplit(url).netloc not in STRANGER_HOSTS:
         return {}
     try:
         soup = BeautifulSoup(_fetch(url), "html.parser")
@@ -109,12 +113,88 @@ def _series_tickets(url: str) -> dict[datetime, tuple[str, str]]:
     return tickets
 
 
+def _stranger_status(html: str, url: str) -> str | None:
+    soup = BeautifulSoup(html, "html.parser")
+    if soup.select_one(".detailed-event.child"):
+        return None  # Series pass availability can differ from individual shows.
+    for script in soup.select('script[type="application/ld+json"]'):
+        try:
+            event = json.loads(script.get_text())
+        except ValueError:
+            continue
+        if not isinstance(event, dict) or event.get("@type") != "Event":
+            continue
+        if event.get("url") and event["url"] != url:
+            continue
+        offers = event.get("offers")
+        if isinstance(offers, dict):
+            offers = [offers]
+        if not isinstance(offers, list):
+            continue
+        states = {
+            str(offer.get("availability")).rsplit("/", 1)[-1]
+            for offer in offers if isinstance(offer, dict)
+        }
+        if "InStock" in states:
+            return "available"
+        if states == {"SoldOut"}:
+            return "sold_out"
+    return None
+
+
+async def _promotix_status(shows: list[Showtime]) -> None:
+    # Only inspect the public event page. A closed sale is not a sellout.
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(args=["--blink-settings=imagesEnabled=false"])
+        try:
+            page = await browser.new_page(timezone_id="America/Los_Angeles")
+            page.set_default_timeout(15000)
+            for show in shows:
+                try:
+                    await page.goto(show.ticket_url, wait_until="domcontentloaded")
+                    buy = page.get_by_role("button", name=re.compile(r"^buy tickets$", re.I))
+                    sold = page.get_by_text(re.compile(r"^sold out$", re.I))
+                    await buy.or_(sold).first.wait_for()
+                    if await sold.first.is_visible():
+                        show.ticket_status = "sold_out"
+                    elif await buy.first.is_visible() and await buy.first.is_enabled():
+                        show.ticket_status = "available"
+                except PlaywrightError as exc:
+                    logger.warning("Egyptian: PromoTix status unavailable for %s: %s", show.title, exc)
+        finally:
+            await browser.close()
+
+
+async def _update_tickets(shows: list[Showtime]) -> None:
+    promo = []
+    counts = Counter(show.ticket_url for show in shows)
+    for show in shows:
+        url = show.ticket_url or ""
+        if counts[url] != 1:
+            continue  # A shared event page doesn't confirm a particular screening.
+        host = urlsplit(url).netloc
+        if host == "app.promotix.com":
+            promo.append(show)
+        elif host in STRANGER_HOSTS:
+            try:
+                show.ticket_status = _stranger_status(await asyncio.to_thread(_fetch, url), url)
+            except requests.RequestException as exc:
+                logger.warning("Egyptian: ticket status unavailable for %s: %s", show.title, exc)
+    if promo:
+        try:
+            await _promotix_status(promo)
+        except PlaywrightError as exc:
+            logger.warning("Egyptian: PromoTix browser unavailable: %s", exc)
+
+
 class EgyptianScraper(BaseScraper):
     venue = Venue.EGYPTIAN
     source_url = UP_NEXT
 
     async def scrape(self) -> list[Showtime]:
-        return await asyncio.to_thread(self._scrape, pacific_today())
+        shows = await asyncio.to_thread(self._scrape, pacific_today())
+        await _update_tickets(shows)
+        return shows
 
     def _scrape(self, today: date) -> list[Showtime]:
         shows: dict[str, Showtime] = {}
