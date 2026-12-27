@@ -38,6 +38,8 @@ class Showtime(BaseModel):
     film_url: Optional[str] = None
     sold_percentage: Optional[float] = None
     tickets_sold: Optional[int] = None
+    estimated_tickets_sold: Optional[int] = None
+    sales_tracking_since: Optional[datetime] = None
     sellable_seats: Optional[int] = None
     ticket_status: Optional[Literal["available", "sold_out"]] = None
     scraped_at: datetime

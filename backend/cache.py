@@ -2,14 +2,44 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from backend.models import Showtime
+from backend.scrapers.base import PACIFIC
 
 logger = logging.getLogger(__name__)
 
 CACHE_FILE = Path(__file__).parent.parent / "data" / "showtimes_cache.json"
+INVENTORY_FILE = CACHE_FILE.with_name("egyptian_inventory.json")
+
+
+def record_egyptian_inventory(show: Showtime, event_id: int, ticket_id: int, quantity: int) -> None:
+    """Keep the first observation across restarts and missed scrapes."""
+    key = f"{show.show_date}T{show.show_time}/{event_id}/{ticket_id}"
+    now = datetime.now(timezone.utc)
+    try:
+        history = json.loads(INVENTORY_FILE.read_text()) if INVENTORY_FILE.exists() else {}
+        # Each key begins with the local screening date.
+        today = now.astimezone(PACIFIC).date().isoformat()
+        history = {k: v for k, v in history.items() if k[:10] >= today}
+        first = history.get(key)
+        if first and quantity <= first["quantity"]:
+            since = datetime.fromisoformat(first["since"])
+            if since.tzinfo and since < now:
+                show.sales_tracking_since = since
+                show.estimated_tickets_sold = first["quantity"] - quantity
+            return
+
+        # An expanded allocation invalidates the old comparison. Start over.
+        history[key] = {"since": now.isoformat(), "quantity": quantity}
+        INVENTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = INVENTORY_FILE.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(history, indent=2))
+        tmp.replace(INVENTORY_FILE)
+        show.sales_tracking_since = now
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        logger.warning("Skipping inventory estimate for %s: %s", show.title, exc)
 
 
 def _ensure_data_dir() -> None:

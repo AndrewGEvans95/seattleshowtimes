@@ -11,6 +11,12 @@ The linked film title opens the venue page.
 Only the public ID, title, UTC start, cinema and available film URL travel in the link fragment.
 The sites share no accounts, guests or RSVP data.
 
+## Egyptian ticket estimates
+
+For individual PromoTix screenings with one ticket type, the first inventory reading starts tracking. Later readings show the net decrease since that time in Seattle. Holds, refunds and changes in the number of tickets offered can affect this estimate. An increase above the starting quantity starts a new tracking period. The 0% filter only uses confirmed percentages.
+
+Keep `data/egyptian_inventory.json` on the server across deployments. It holds the initial inventory and timestamp by screening, event and ticket type. Deleting it restarts tracking. A failed ticket check leaves the baseline intact. Stranger Tickets listings show availability only.
+
 ## Deploy from this Mac
 
 Use this procedure for an existing production server. For a new droplet, follow [the initial setup guide](deploy/setup.md). A documentation-only change needs no service restart or production update.

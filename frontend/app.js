@@ -177,7 +177,17 @@ function ticketInfo(s) {
   const updated = checked ? `Checked ${new Date(checked).toLocaleString()}` : '';
   if (s.ticket_status === 'available' || s.ticket_status === 'sold_out') {
     const label = s.ticket_status === 'available' ? 'Tickets available' : 'Sold out';
-    return `<span class="ticket-status" data-status="${s.ticket_status}" title="${escHtml(updated)}">${label}</span>`;
+    const status = `<span class="ticket-status" data-status="${s.ticket_status}" title="${escHtml(updated)}">${label}</span>`;
+    if (s.ticket_status !== 'available' || !s.sales_tracking_since) return status;
+    const start = new Date(s.sales_tracking_since);
+    if (!Number.isFinite(start.getTime())) return status;
+    const since = start.toLocaleString('en-US', {
+      month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles'
+    });
+    const count = s.estimated_tickets_sold;
+    const estimate = Number.isInteger(count) && count >= 0 ? `Est. ${count} sold` : 'Tracking sales';
+    const note = 'Based on changes in PromoTix inventory. Holds and refunds can affect the estimate.';
+    return `${status}<span class="sales-estimate" title="${escHtml(note)}">${estimate} since ${since} PT</span>`;
   }
   const pct = s.sold_percentage;
   if (!Number.isFinite(pct)) return '';

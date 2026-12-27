@@ -11,6 +11,7 @@ build/
 
 # Data cache (do not commit scraped data)
 data/showtimes_cache.json
+data/egyptian_inventory.json*
 
 # Environment
 .env

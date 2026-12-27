@@ -1,12 +1,14 @@
 import json
+import tempfile
 import unittest
 from datetime import date, time
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import requests
 
 from backend.scrapers.central_cinema import CentralCinemaScraper, _sales_by_time
-from backend.scrapers.egyptian import EgyptianScraper, _stranger_status, _update_tickets
+from backend.scrapers.egyptian import EgyptianScraper, _record_promotix, _stranger_status, _update_tickets
 
 
 class CentralSalesTests(unittest.IsolatedAsyncioTestCase):
@@ -91,8 +93,9 @@ class EgyptianTicketTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(show.ticket_status)
         self.assertIsNone(show.sold_percentage)
 
+    @patch("backend.scrapers.egyptian._promotix_inventory")
     @patch("backend.scrapers.egyptian.async_playwright")
-    async def test_promotix_needs_a_live_button_or_explicit_sellout(self, playwright):
+    async def test_promotix_needs_a_live_button_or_explicit_sellout(self, playwright, inventory):
         page = MagicMock()
         page.goto = AsyncMock()
         buy = page.get_by_role.return_value
@@ -113,4 +116,55 @@ class EgyptianTicketTests(unittest.IsolatedAsyncioTestCase):
         await _update_tickets(shows)
         self.assertEqual([s.ticket_status for s in shows], ["available", None, "sold_out"])
         self.assertTrue(all(s.sold_percentage is None for s in shows))
+        inventory.assert_awaited_once_with(page, buy.first, shows[0])
         browser.close.assert_awaited_once()
+
+
+class InventoryTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "inventory.json"
+        override = patch("backend.cache.INVENTORY_FILE", self.path)
+        override.start()
+        self.addCleanup(override.stop)
+
+    def observe(self, quantity, start="Jan 02, 2099 06:00 PM", hour=18, **changes):
+        show = EgyptianScraper().build_showtime("Example", date(2099, 1, 2), time(hour))
+        _record_promotix(show, {
+            "event_detail": {"event_date": start},
+            "tickets": [dict({"ticket_id": 1, "event_id": 2, "quantity": quantity}, **changes)],
+            "purchase_limit": 600,
+        })
+        return show
+
+    def test_first_reading_net_changes_and_reset(self):
+        first = self.observe(460)
+        self.assertIsNone(first.estimated_tickets_sold)
+        self.assertIsNotNone(first.sales_tracking_since)
+        self.assertEqual(self.observe(460).estimated_tickets_sold, 0)
+        second = self.observe(457)
+        self.assertEqual(second.estimated_tickets_sold, 3)
+        self.assertEqual(second.sales_tracking_since, first.sales_tracking_since)
+        self.assertIsNone(second.tickets_sold)
+        self.assertIsNone(second.sold_percentage)
+        self.assertEqual(self.observe(459).estimated_tickets_sold, 1)
+        self.assertIsNone(self.observe(470).estimated_tickets_sold)
+        self.assertEqual(self.observe(468).estimated_tickets_sold, 2)
+
+    def test_skip_bad_or_ambiguous_inventory_and_separate_ticket_types(self):
+        self.observe(100)
+        for n in (None, True, 0, -10, "90"):
+            self.assertIsNone(self.observe(n).sales_tracking_since)
+        self.assertIsNone(self.observe(80, section_id=1).sales_tracking_since)
+        self.assertIsNone(self.observe(80, shared_inventory_id=1).sales_tracking_since)
+        self.assertIsNone(self.observe(80, hour=21).sales_tracking_since)
+        self.assertIsNone(self.observe(80, ticket_id=3).estimated_tickets_sold)
+        self.assertEqual(self.observe(90).estimated_tickets_sold, 10)
+
+    def test_midnight_listing_and_missing_inventory_file_access(self):
+        start = "Jan 01, 2099 11:55 PM"
+        self.observe(25, start, hour=0)
+        self.assertEqual(self.observe(20, start, hour=0).estimated_tickets_sold, 5)
+        with patch("backend.cache.INVENTORY_FILE", self.path.parent), self.assertLogs("backend.cache"):
+            self.assertIsNone(self.observe(20).estimated_tickets_sold)

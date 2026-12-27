@@ -305,6 +305,12 @@ h2 {
   color: #ffab9f;
 }
 
+.sales-estimate {
+  color: #e1caff;
+  font-size: 9px;
+  line-height: 1.6;
+}
+
 /* ── Sales progress bar ── */
 .sold-bar {
   position: relative;

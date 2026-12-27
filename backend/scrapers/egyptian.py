@@ -10,8 +10,9 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 import requests
 from bs4 import BeautifulSoup
-from playwright.async_api import Error as PlaywrightError, async_playwright
+from playwright.async_api import Error as PlaywrightError, Locator, Page, async_playwright
 
+from backend.cache import record_egyptian_inventory
 from backend.models import Showtime, Venue
 from backend.scrapers.base import BaseScraper, pacific_today, parse_12h_time
 
@@ -142,8 +143,44 @@ def _stranger_status(html: str, url: str) -> str | None:
     return None
 
 
+def _record_promotix(show: Showtime, data: dict) -> None:
+    # Only compare a single public ticket type for the same performance.
+    tickets = data.get("tickets")
+    if not isinstance(tickets, list) or len(tickets) != 1:
+        return
+    ticket = tickets[0]
+    if not isinstance(ticket, dict):
+        return
+    if ticket.get("shared_inventory_id") is not None or ticket.get("section_id") is not None:
+        return
+    event_id, ticket_id = ticket.get("event_id"), ticket.get("ticket_id")
+    quantity = ticket.get("quantity")
+    if not all(type(n) is int and n > 0 for n in (event_id, ticket_id, quantity)):
+        return
+    start = datetime.strptime(data["event_detail"]["event_date"], "%b %d, %Y %I:%M %p")
+    scheduled = datetime.combine(show.show_date, show.show_time)
+    # WFLM's midnight films can be listed as 11:55 PM on the ticket page.
+    if start != scheduled and not (show.show_time == time.min and scheduled - start == timedelta(minutes=5)):
+        return
+    record_egyptian_inventory(show, event_id, ticket_id, quantity)
+
+
+async def _promotix_inventory(page: Page, buy: Locator, show: Showtime) -> None:
+    # Read the public ticket picker without selecting or reserving tickets.
+    try:
+        async with page.expect_response(
+            lambda r: r.url.split("?")[0] == "https://api.promotix.com/api/v1/get_ticket_list"
+            and r.request.method != "OPTIONS" and r.ok
+        ) as response:
+            await buy.click()
+        ticket_list = await response.value
+        data = await ticket_list.json()
+        _record_promotix(show, data["data"])
+    except (PlaywrightError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        logger.warning("Egyptian: inventory unavailable for %s: %s", show.title, exc)
+
+
 async def _promotix_status(shows: list[Showtime]) -> None:
-    # Only inspect the public event page. A closed sale is not a sellout.
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(args=["--blink-settings=imagesEnabled=false"])
         try:
@@ -159,6 +196,7 @@ async def _promotix_status(shows: list[Showtime]) -> None:
                         show.ticket_status = "sold_out"
                     elif await buy.first.is_visible() and await buy.first.is_enabled():
                         show.ticket_status = "available"
+                        await _promotix_inventory(page, buy.first, show)
                 except PlaywrightError as exc:
                     logger.warning("Egyptian: PromoTix status unavailable for %s: %s", show.title, exc)
         finally:
